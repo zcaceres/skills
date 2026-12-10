@@ -1,6 +1,6 @@
 {
   "name": "@zcaceres/skill-audio-generator",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Design and generate high-fidelity sound effects and audio assets using ElevenLabs Sound Effects API, local procedural synthesis, and FFmpeg post-processing.",
   "license": "MIT",
   "type": "module",

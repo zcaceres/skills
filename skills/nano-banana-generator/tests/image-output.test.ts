@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import sharp from "sharp";
-import { imageFormat, prepareOutput } from "../scripts/image-output";
+import { imageFormat, prepareOutput, validateSvg } from "../scripts/image-output";
 import converterPackage from "../scripts/converter/package.json";
 import skillPackage from "../package.json";
-import { JPEG, PNG_BYTES, WEBP } from "./fixtures";
+import { JPEG, PNG_BYTES, RGBA_PNG_BYTES, SVG_BYTES, WEBP } from "./fixtures";
 
 test("repository and standalone converter manifests pin the same Sharp version", () => {
   expect(converterPackage.dependencies.sharp).toBe(skillPackage.dependencies.sharp);
@@ -28,6 +28,25 @@ describe("encoded format detection", () => {
   });
 });
 
+describe("SVG validation", () => {
+  test.each([
+    SVG_BYTES,
+    Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>\n${SVG_BYTES.toString("utf8")}`, "utf8"),
+    Buffer.from(`\uFEFF<!-- layered -->\n${SVG_BYTES.toString("utf8")}`, "utf8"),
+  ])("accepts valid SVG payloads", (bytes) => {
+    expect(validateSvg(bytes)).toEqual(bytes);
+  });
+
+  test.each([
+    Buffer.alloc(0),
+    PNG_BYTES,
+    Buffer.from("<html><body>not svg</body></html>"),
+    Buffer.from("<svg>unclosed"),
+  ])("rejects non-SVG payloads", (bytes) => {
+    expect(() => validateSvg(bytes)).toThrow("Unrecognized SVG payload");
+  });
+});
+
 describe("output encoding", () => {
   for (const [source, bytes] of [["jpeg", JPEG], ["png", PNG_BYTES], ["webp", WEBP]] as const) {
     test.each(["jpeg", "png", "webp"] as const)(`${source} to %s honors the destination format`, async (target) => {
@@ -49,12 +68,40 @@ describe("output encoding", () => {
     });
   }
 
-  test.each(["output.jpg", "output.jpeg", "output.JPG", "output.JPEG", "output.PNG", "output.webp"])(
+  test("preserves alpha transparency for RGBA PNG native and WebP conversion", async () => {
+    const pngOut = await prepareOutput("assets/icon.png");
+    const pngEncoded = await pngOut.encode(Uint8Array.from(RGBA_PNG_BYTES).buffer);
+    expect(pngEncoded).toEqual(RGBA_PNG_BYTES);
+
+    const webpOut = await prepareOutput("assets/icon.webp");
+    const webpEncoded = await webpOut.encode(Uint8Array.from(RGBA_PNG_BYTES).buffer);
+    const meta = await sharp(webpEncoded).metadata();
+    expect(meta.format).toBe("webp");
+    expect(meta.hasAlpha).toBe(true);
+    expect(meta.channels).toBe(4);
+    const raw = await sharp(webpEncoded).raw().toBuffer();
+    expect(raw.length).toBe(3 * 2 * 4);
+    expect(raw[3]).toBe(0); // Transparent corner pixel stays transparent.
+  });
+
+  test("validates and preserves SVG output without raster conversion", async () => {
+    const output = await prepareOutput("assets/logo.svg");
+    expect(output.format).toBe("svg");
+    const encoded = await output.encode(Uint8Array.from(SVG_BYTES).buffer);
+    expect(encoded).toEqual(SVG_BYTES);
+    await expect(output.encode(Uint8Array.from(PNG_BYTES).buffer))
+      .rejects.toThrow("Unrecognized SVG payload");
+  });
+
+  test.each([
+    "output.jpg", "output.jpeg", "output.JPG", "output.JPEG",
+    "output.PNG", "output.webp", "output.svg", "output.SVG",
+  ])(
     "preserves the exact requested path %s",
     async (path) => expect((await prepareOutput(path)).path).toBe(path),
   );
 
-  test.each(["output", "output.gif", "output.svg"])("rejects unsupported destination %s", async (path) => {
+  test.each(["output", "output.gif", "output.bmp"])("rejects unsupported destination %s", async (path) => {
     await expect(prepareOutput(path)).rejects.toThrow("Output path must end in");
   });
 

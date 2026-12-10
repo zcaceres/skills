@@ -1,32 +1,35 @@
 # nano-banana-generator
 
-Claude Code and Codex skill that generates graphic assets — logos, icons,
-illustrations, UI elements, one-off graphics — using Google's Nano
-Banana Pro (Gemini image generation API) via a bundled `bun` helper.
-Supports text-to-image and image-to-image editing, custom dimensions,
-JPEG/PNG/WebP output, and style modifiers. It defaults to Google's
-stable `gemini-3-pro-image` model for the best output quality and offers
-`gemini-nano-banana-2.1` (Nano Banana 2.1) for faster generation
-(`--model nano-banana-2.1`).
+Claude Code and Codex skill that generates and edits graphic assets — logos,
+icons, illustrations, UI elements, transparent cutouts, and editable layered
+SVGs — using Google's Nano Banana 3 (Gemini image generation API) via a bundled
+`bun` helper.
+
+It defaults to Google's **`gemini-nano-banana-3`** (Nano Banana 3), which brings
+native RGBA alpha transparency (`--transparent`), editable layered SVG output
+(`.svg`), direct 2K/4K/8K upscaling (`--upscale`), precise brand/HEX color and
+typography control, and 1K–8K resolutions at roughly a quarter the cost of Pro.
+Google's **`gemini-3-pro-image`** (Nano Banana Pro, `--model nano-banana-pro`)
+remains available for reasoning-heavy, photorealistic one-shot scenes (1K–4K,
+opaque raster only).
+
 Requests use Google's Interactions API (`POST /v1beta/interactions`, as in
 Google's [image-generation guide](https://ai.google.dev/gemini-api/docs/image-generation))
-with native aspect-ratio and output-size settings. Each request sets
-`store: false` to disable interaction storage and keep the helper stateless.
-Both models support `1K`, `2K`, and `4K` output; small requests use `1K` rather
-than `512`.
+with native aspect-ratio, output-size, background, and task settings. Each
+request sets `store: false` to disable interaction storage and keep the helper
+stateless.
 
-Native JPEG is saved unchanged at `./output.jpg` by default. An explicit output
-extension selects the saved encoding: `--output logo.png` converts the returned
-JPEG to a real PNG at exactly `logo.png`; `.webp` works the same way. Matching
-native encodings are preserved without recompression. The helper validates image
-signatures and never automatically changes your output path.
+Native JPEG is saved unchanged at `./output.jpg` by default (or `./output.png`
+when `--transparent` is passed without `--output`). An explicit output extension
+selects the saved encoding: `.png` and `.webp` convert returned raster bytes
+locally with Sharp when needed while preserving matching native bytes without
+recompression; `.svg` requests Nano Banana 3's `svg_layering` task and saves the
+validated `image/svg+xml` document. The helper validates image signatures and
+never automatically changes your output path.
 
-Transparency is not supported; format conversion does not remove a background
-or create alpha.
-
-See [SKILL.md](./SKILL.md) for usage, the full option table, and
-prompt tips. See the [validation runbook](./references/runbook.md) for offline
-checks and the nine-case live smoke test.
+See [SKILL.md](./SKILL.md) for usage, the full option table, and prompt tips.
+See the [validation runbook](./references/runbook.md) for offline checks and the
+live smoke test matrix.
 
 ## Install
 
@@ -50,14 +53,14 @@ For an offline install with the packages already cached, append `--offline`.
 In this repository, `bun install --frozen-lockfile` also provisions Sharp.
 
 The generator checks converter availability and codec support before each paid
-API call. Missing dependencies fail with setup instructions, without calling
-Gemini or silently downloading packages. The distributed skill does not ship
-the build machine's platform-specific `node_modules`.
+raster API call. Missing dependencies fail with setup instructions, without
+calling Gemini or silently downloading packages. The distributed skill does not
+ship the build machine's platform-specific `node_modules`.
 
 ## Requirements
 
 - `bun` on `$PATH` (used to run `scripts/generate.ts`)
-- Sharp, provisioned by the setup command above
+- Sharp, provisioned by the setup command above (required for `.jpg`/`.png`/`.webp` outputs)
 - `GEMINI_API_KEY` environment variable — get a key at
   [Google AI Studio](https://aistudio.google.com/). The key is read
   from the environment at runtime; nothing is stored on disk.

@@ -174,3 +174,21 @@ bun "$SKILL_DIR/scripts/process.ts" transform ./sword-clash.wav -o ./giant-sword
 # Convert format / sample rate / mono
 bun "$SKILL_DIR/scripts/process.ts" convert ./heavy-sword-hit.wav -o ./heavy-sword-hit.ogg --channels 1
 ```
+
+---
+
+## Optional: Inspiration & Reference Search (`search.ts`)
+
+**Skip by default** when the desired sound is already clear — go straight to
+`generate.ts` or `synth.ts`. Use `scripts/search.ts` only when exploring a full
+sound palette, stuck on physical foley wording/timing for an ElevenLabs prompt,
+or wanting a CC0 reference to audition or layer via `process.ts layer`:
+
+```bash
+# Zero-API-key CC0 search (SFXMint); add `--source all` when FREESOUND_API_KEY is set
+bun "$SKILL_DIR/scripts/search.ts" "heavy iron latch" --limit 5
+bun "$SKILL_DIR/scripts/search.ts" --sets
+```
+
+See [references/inspiration.md](references/inspiration.md) for full options,
+Freesound foley prompt-harvesting, palette discovery, and CC0 download rules.

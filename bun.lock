@@ -14,6 +14,10 @@
       "name": "@zcaceres/skill-acid-trip",
       "version": "1.1.0",
     },
+    "skills/audio-generator": {
+      "name": "@zcaceres/skill-audio-generator",
+      "version": "0.0.0",
+    },
     "skills/audit-aws-costs": {
       "name": "@zcaceres/skill-audit-aws-costs",
       "version": "1.0.2",
@@ -76,7 +80,7 @@
     },
     "skills/nano-banana-generator": {
       "name": "@zcaceres/skill-nano-banana-generator",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "sharp": "0.35.5",
       },
@@ -91,7 +95,7 @@
     },
     "skills/pr": {
       "name": "@zcaceres/skill-pr",
-      "version": "2.4.0",
+      "version": "2.4.1",
       "dependencies": {
         "zod": "^4.4.3",
       },
@@ -194,7 +198,7 @@
     },
     "skills/travel-photo-stamp": {
       "name": "@zcaceres/skill-travel-photo-stamp",
-      "version": "0.1.0",
+      "version": "0.1.1",
     },
     "skills/trip-planner": {
       "name": "@zcaceres/skill-trip-planner",
@@ -355,6 +359,8 @@
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
     "@zcaceres/skill-acid-trip": ["@zcaceres/skill-acid-trip@workspace:skills/acid-trip"],
+
+    "@zcaceres/skill-audio-generator": ["@zcaceres/skill-audio-generator@workspace:skills/audio-generator"],
 
     "@zcaceres/skill-audit-aws-costs": ["@zcaceres/skill-audit-aws-costs@workspace:skills/audit-aws-costs"],
 

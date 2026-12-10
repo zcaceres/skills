@@ -117,6 +117,7 @@ yet: their hooks run a compiled binary that a file-copy marketplace can't ship
 | Skill | Description |
 |---|---|
 | `acid-trip` | Generate frontend designs from random rolls (Wikipedia × document type × aesthetic lineage). |
+| `audio-generator` | Design and generate sound effects and audio assets via ElevenLabs Sound Effects API (`ELEVENLABS_API_KEY`), local zero-API-key procedural synthesis, and FFmpeg post-processing/layering. |
 | `audit-aws-costs` | **Slash command.** Read-only audit of an AWS account — sweeps CloudTrail for recent write activity, inventories idle-billing resources, breaks down Cost Explorer spend by service/region, and prints a decision-ready keep/shutdown report. Never modifies anything. |
 | `audit-memories` | Audit an agent's saved memories — inventory by type/age, flag stale/contradictory/redundant/orphaned ones (verified against the repo), then walk keep/update/merge/delete decisions. Curates, never bulk-deletes. |
 | `bro` | **Slash command.** Restate the last message in plain human language — no jargon, simpler, shorter. Credit to [@dillon_mulroy](https://x.com/dillon_mulroy). |

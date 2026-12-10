@@ -3,7 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
-import { JPEG, jpegResponse } from "./fixtures";
+import { JPEG, jpegResponse, SVG_BYTES, svgLayeringResponse } from "./fixtures";
 
 test("shipped skill preflights missing dependencies, installs portably, and honors output formats", async () => {
   const root = resolve(import.meta.dir, "../../..");
@@ -37,7 +37,11 @@ test("shipped skill preflights missing dependencies, installs portably, and hono
     await writeFile(preload, `
       import { writeFileSync } from "node:fs";
       globalThis.fetch = async (url, init) => {
-        writeFileSync(${JSON.stringify(captured)}, JSON.stringify({ url, body: JSON.parse(init.body) }));
+        const body = JSON.parse(init.body);
+        writeFileSync(${JSON.stringify(captured)}, JSON.stringify({ url, body }));
+        if (body.generation_config?.image_config?.task === "svg_layering") {
+          return Response.json(${JSON.stringify(svgLayeringResponse)});
+        }
         return Response.json(${JSON.stringify(jpegResponse)});
       };
     `);
@@ -50,12 +54,17 @@ test("shipped skill preflights missing dependencies, installs portably, and hono
       expect(await Bun.file(join(temporary, `missing.${extension}`)).exists()).toBe(false);
     }
 
-    for (const flag of ["--transparent", "-t"]) {
-      const removed = await run([...command, flag]);
-      expect(removed.code).toBe(1);
-      expect(removed.stderr).toContain("Unknown option");
-      expect(await Bun.file(captured).exists()).toBe(false);
-    }
+    // Invalid flag combinations fail before calling Gemini.
+    const invalidTransparent = await run([...command, "--transparent", "--output", "bad.jpg"]);
+    expect(invalidTransparent.code).toBe(1);
+    expect(invalidTransparent.stderr).toContain("JPEG does not support alpha");
+    expect(await Bun.file(captured).exists()).toBe(false);
+
+    // SVG output works without requiring Sharp conversion.
+    const svgOut = join(temporary, "badge.svg");
+    const svgRun = await run([...command, "--output", svgOut]);
+    expect(svgRun.code, svgRun.stderr).toBe(0);
+    expect(await readFile(svgOut)).toEqual(SVG_BYTES);
 
     // All packages are already cached by the repository's frozen-lockfile install.
     // This proves installed copies can provision without using the repo's node_modules.
@@ -76,6 +85,7 @@ test("shipped skill preflights missing dependencies, installs portably, and hono
       expect((await sharp(encoded).raw().toBuffer()).length).toBe(18);
     }
     const request = JSON.parse(await readFile(captured, "utf8"));
+    expect(request.body.model).toBe("gemini-nano-banana-3");
     expect(request.body.response_format).not.toHaveProperty("mime_type");
     expect(request.body.store).toBe(false);
   } finally {

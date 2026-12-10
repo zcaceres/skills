@@ -1,6 +1,7 @@
 import { extname, join } from "node:path";
 
 export type ImageFormat = "jpeg" | "png" | "webp";
+export type OutputFormat = ImageFormat | "svg";
 
 export function imageFormat(bytes: Uint8Array): ImageFormat {
   // Encoded bytes, not API metadata or a filename, determine the source format.
@@ -15,6 +16,31 @@ export function imageFormat(bytes: Uint8Array): ImageFormat {
     return "webp";
   }
   throw new Error("Unrecognized generated image format; refusing to save mislabeled output");
+}
+
+export function validateSvg(bytes: Uint8Array): Buffer {
+  const data = Buffer.from(bytes);
+  const text = data.toString("utf8").replace(/^\uFEFF/, "").trim();
+  const startsLikeXmlOrSvg = text.startsWith("<svg") || text.startsWith("<?xml") || text.startsWith("<!--");
+  if (!startsLikeXmlOrSvg || !/<svg[\s>]/i.test(text) || !/<\/svg>/i.test(text)) {
+    throw new Error("Unrecognized SVG payload; refusing to save mislabeled output");
+  }
+  return data;
+}
+
+export function outputFormatForPath(path: string): OutputFormat {
+  const extension = extname(path).toLowerCase();
+  const format = ({
+    ".jpg": "jpeg",
+    ".jpeg": "jpeg",
+    ".png": "png",
+    ".webp": "webp",
+    ".svg": "svg",
+  } as const)[extension as ".jpg" | ".jpeg" | ".png" | ".webp" | ".svg"];
+  if (!format) {
+    throw new Error("Output path must end in .jpg, .jpeg, .png, .webp, or .svg");
+  }
+  return format;
 }
 
 async function runConverter(format: ImageFormat | "--check", input?: Uint8Array): Promise<Buffer> {
@@ -45,19 +71,24 @@ export async function checkImageConverter(): Promise<void> {
 }
 
 export async function prepareOutput(path: string) {
-  const extension = extname(path).toLowerCase();
-  const format = ({ ".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".webp": "webp" } as const)[
-    extension as ".jpg" | ".jpeg" | ".png" | ".webp"
-  ];
-  if (!format) {
-    throw new Error("Output path must end in .jpg, .jpeg, .png, or .webp");
+  const format = outputFormatForPath(path);
+
+  if (format === "svg") {
+    return {
+      path,
+      format,
+      async encode(imageData: ArrayBuffer): Promise<Buffer> {
+        return validateSvg(new Uint8Array(imageData));
+      },
+    };
   }
 
-  // Every destination can require conversion if the API changes its native encoding.
+  // Every raster destination can require conversion if the API changes its native encoding.
   // Check the complete decoder/encoder installation before making a paid API call.
   await checkImageConverter();
   return {
     path,
+    format,
     async encode(imageData: ArrayBuffer): Promise<Buffer> {
       const bytes = Buffer.from(imageData);
       if (imageFormat(bytes) === format) return bytes; // Preserve native bytes.

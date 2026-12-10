@@ -6,23 +6,37 @@
  *   bun run generate.ts "your prompt" [options]
  *
  * Examples:
- *   bun run generate.ts "Art Deco logo with city skyline" --output ./logo.png
+ *   bun run generate.ts "Art Deco logo with city skyline" --output ./logo.png --transparent
  *   bun run generate.ts "game title CITY TYCOON" --width 800 --height 200
+ *   bun run generate.ts "minimalist emblem" --output ./logo.svg
+ *   bun run generate.ts --upscale --input ./draft.png --width 4096 --output ./draft-4k.png
  */
 
 import { parseArgs } from "util";
 import { mkdir, writeFile, readFile } from "fs/promises";
 import { dirname } from "path";
-import { imageFormat, prepareOutput } from "./image-output";
+import { imageFormat, outputFormatForPath, prepareOutput } from "./image-output";
+
+export const DEFAULT_MODEL = "nano-banana-3";
 
 export const MODEL_MAP: Record<string, string> = {
+  "nano-banana-3": "gemini-nano-banana-3",
   "nano-banana-pro": "gemini-3-pro-image",
-  "nano-banana-2.1": "gemini-nano-banana-2.1",
 };
+
+export type ImageSize = "1K" | "2K" | "4K" | "8K";
+export type ImageTask = "upscale" | "svg_layering";
+
+export interface GenerateOptions {
+  inputImagePath?: string;
+  transparent?: boolean;
+  task?: ImageTask;
+}
 
 const SUPPORTED_ASPECT_RATIOS = [
   "1:8",
   "1:4",
+  "9:16",
   "2:3",
   "3:4",
   "4:5",
@@ -35,6 +49,10 @@ const SUPPORTED_ASPECT_RATIOS = [
   "4:1",
   "8:1",
 ] as const;
+
+function isNanoBanana3(model: string): boolean {
+  return model === MODEL_MAP["nano-banana-3"];
+}
 
 function nearestAspectRatio(width: number, height: number): string {
   const requestedRatio = width / height;
@@ -49,12 +67,38 @@ function nearestAspectRatio(width: number, height: number): string {
   });
 }
 
-export function imageSize(width: number, height: number): "1K" | "2K" | "4K" {
+export function imageSize(
+  width: number,
+  height: number,
+  model: string = MODEL_MAP[DEFAULT_MODEL],
+  task?: ImageTask
+): ImageSize {
   const largestDimension = Math.max(width, height);
+
+  if (task === "upscale") {
+    if (largestDimension <= 2048) return "2K";
+    if (largestDimension <= 4096) return "4K";
+    return "8K";
+  }
+
+  if (task === "svg_layering") {
+    if (largestDimension <= 1024) return "1K";
+    return "2K";
+  }
 
   if (largestDimension <= 1024) return "1K";
   if (largestDimension <= 2048) return "2K";
-  return "4K";
+  if (largestDimension <= 4096 || !isNanoBanana3(model)) return "4K";
+  return "8K";
+}
+
+function decodeBase64(data: string): ArrayBuffer {
+  const binaryString = atob(data);
+  const bytes = new Uint8Array(binaryString.length);
+  for (let i = 0; i < binaryString.length; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return bytes.buffer;
 }
 
 export async function generateImage(
@@ -62,7 +106,7 @@ export async function generateImage(
   model: string,
   width: number,
   height: number,
-  inputImagePath?: string
+  inputOrOptions?: string | GenerateOptions
 ): Promise<ArrayBuffer> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -73,8 +117,13 @@ export async function generateImage(
     );
   }
 
-  const aspectRatio = nearestAspectRatio(width, height);
-  const outputSize = imageSize(width, height);
+  const options: GenerateOptions =
+    typeof inputOrOptions === "string"
+      ? { inputImagePath: inputOrOptions }
+      : (inputOrOptions ?? {});
+  const { inputImagePath, transparent = false, task } = options;
+
+  const outputSize = imageSize(width, height, model, task);
 
   // Interactions uses typed content blocks, not generateContent parts.
   const input: Array<
@@ -94,8 +143,37 @@ export async function generateImage(
     });
   }
 
-  // Add text prompt
-  input.push({ type: "text", text: prompt });
+  // Upscale preserves the input image without a text prompt.
+  if (task !== "upscale") {
+    input.push({ type: "text", text: prompt });
+  }
+
+  const responseFormat: Record<string, string> = {
+    type: "image",
+    image_size: outputSize,
+  };
+
+  if (task !== "upscale") {
+    responseFormat.aspect_ratio = nearestAspectRatio(width, height);
+  }
+
+  if (transparent) {
+    responseFormat.background = "transparent";
+    responseFormat.mime_type = "image/png";
+  }
+
+  const requestBody: Record<string, unknown> = {
+    model,
+    input,
+    store: false,
+    response_format: responseFormat,
+  };
+
+  if (task) {
+    requestBody.generation_config = {
+      image_config: { task },
+    };
+  }
 
   const response = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/interactions",
@@ -105,16 +183,7 @@ export async function generateImage(
         "Content-Type": "application/json",
         "x-goog-api-key": apiKey,
       },
-      body: JSON.stringify({
-        model,
-        input,
-        store: false,
-        response_format: {
-          type: "image",
-          aspect_ratio: aspectRatio,
-          image_size: outputSize,
-        },
-      }),
+      body: JSON.stringify(requestBody),
     }
   );
 
@@ -127,7 +196,7 @@ export async function generateImage(
     status?: string;
     steps?: Array<{
       type: string;
-      content?: Array<{ type: string; data?: string }>;
+      content?: Array<{ type: string; mime_type?: string; data?: string }>;
     }>;
   };
 
@@ -139,101 +208,161 @@ export async function generateImage(
   for (const step of data.steps ?? []) {
     if (step.type !== "model_output") continue;
     for (const content of step.content ?? []) {
-      if (content.type === "image" && content.data) {
-        const binaryString = atob(content.data);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-        return bytes.buffer;
+      if (content.type !== "image" || !content.data) continue;
+      const isSvgPart = (content.mime_type ?? "").toLowerCase().includes("svg");
+      if (task === "svg_layering") {
+        if (isSvgPart) return decodeBase64(content.data);
+      } else if (!isSvgPart) {
+        return decodeBase64(content.data);
       }
     }
   }
 
-  throw new Error("No image generated in response");
+  throw new Error(
+    task === "svg_layering" ? "No SVG generated in response" : "No image generated in response"
+  );
 }
 
 export async function main(args = Bun.argv.slice(2)) {
   const { values, positionals } = parseArgs({
     args,
     options: {
-      output: { type: "string", short: "o", default: "./output.jpg" },
+      output: { type: "string", short: "o" },
       input: { type: "string", short: "i" },
-      model: { type: "string", short: "m", default: "nano-banana-pro" },
-      width: { type: "string", short: "w", default: "512" },
-      height: { type: "string", short: "h", default: "512" },
+      model: { type: "string", short: "m", default: DEFAULT_MODEL },
+      width: { type: "string", short: "w" },
+      height: { type: "string", short: "h" },
+      transparent: { type: "boolean", short: "t", default: false },
+      upscale: { type: "boolean", short: "u", default: false },
       style: { type: "string", short: "s" },
       help: { type: "boolean", default: false },
     },
     allowPositionals: true,
   });
 
-  if (values.help || positionals.length === 0) {
+  if (values.help || (!values.upscale && positionals.length === 0)) {
     console.log(`
 Nano Banana Generator - Create images with Google's Gemini
 
 Usage:
   bun run generate.ts "<prompt>" [options]
+  bun run generate.ts --upscale --input <path> [options]
 
 Options:
-  -o, --output <path>     Exact output path; .jpg/.jpeg, .png, or .webp (default: ./output.jpg)
-  -i, --input <path>      Input image for image-to-image editing
-  -m, --model <model>     Model: nano-banana-pro (default, best quality) or nano-banana-2.1 (faster)
-  -w, --width <px>        Image width (default: 512)
-  -h, --height <px>       Image height (default: 512)
+  -o, --output <path>     Exact output path: .jpg/.jpeg, .png, .webp, or .svg
+                          (default: ./output.jpg, or ./output.png with --transparent)
+  -i, --input <path>      Input image for editing, SVG conversion, or upscaling
+  -m, --model <model>     Model: nano-banana-3 (default) or nano-banana-pro
+  -w, --width <px>        Image width (default: 512, or 2048 with --upscale)
+  -h, --height <px>       Image height (default: 512, or 2048 with --upscale)
+  -t, --transparent       Native RGBA alpha transparency (nano-banana-3, .png/.webp only)
+  -u, --upscale           Direct upscale of --input to 2K/4K/8K (nano-banana-3 only)
   -s, --style <desc>      Add style modifier to prompt
       --help              Show this help
 
 Examples:
-  bun run generate.ts "Art Deco city logo" --output ./logo.png
+  bun run generate.ts "Art Deco city logo" --output ./logo.png --transparent
   bun run generate.ts "CITY TYCOON title" --width 800 --height 200
-  bun run generate.ts "game icon" --model nano-banana-2.1
+  bun run generate.ts "Minimalist jazz poster" --output ./poster.svg
+  bun run generate.ts "game concept" --model nano-banana-pro --width 2048 --height 2048
   bun run generate.ts "add flowers to grass" --input ./grass.png --output ./grass_flowers.png
+  bun run generate.ts --upscale --input ./logo.png --width 4096 --output ./logo-4k.png
 `);
     return;
   }
 
-  // Get prompt from positional args
   const userPrompt = positionals.join(" ");
-
-  const modelName = values.model || "nano-banana-pro";
+  const modelName = values.model || DEFAULT_MODEL;
   const modelId = MODEL_MAP[modelName];
 
   if (!modelId) {
     throw new Error(
-      `Unknown model: ${modelName}. Use 'nano-banana-pro' or 'nano-banana-2.1'`
+      `Unknown model: ${modelName}. Use 'nano-banana-3' or 'nano-banana-pro'`
     );
   }
 
-  const width = parseInt(values.width || "512", 10);
-  const height = parseInt(values.height || "512", 10);
+  const outputPath = values.output || (values.transparent ? "./output.png" : "./output.jpg");
+  const format = outputFormatForPath(outputPath);
+  const isSvg = format === "svg";
+
+  if (values.transparent && !isNanoBanana3(modelId)) {
+    throw new Error("Transparent backgrounds (--transparent) are only supported with 'nano-banana-3'");
+  }
+  if (values.transparent && format === "jpeg") {
+    throw new Error("Transparent backgrounds require .png or .webp output (JPEG does not support alpha)");
+  }
+  if (values.transparent && isSvg) {
+    throw new Error("Transparent backgrounds (--transparent) cannot be combined with .svg output");
+  }
+  if (isSvg && !isNanoBanana3(modelId)) {
+    throw new Error("Layered SVG output (.svg) is only supported with 'nano-banana-3'");
+  }
+  if (values.upscale && !isNanoBanana3(modelId)) {
+    throw new Error("Upscaling (--upscale) is only supported with 'nano-banana-3'");
+  }
+  if (values.upscale && !values.input) {
+    throw new Error("Upscaling (--upscale) requires an input image (--input <path>)");
+  }
+  if (values.upscale && isSvg) {
+    throw new Error("Upscaling (--upscale) cannot be combined with .svg output");
+  }
+  if (values.upscale && (positionals.length > 0 || values.style)) {
+    throw new Error("Upscaling (--upscale) does not accept a text prompt or --style");
+  }
+
+  const rawWidth = values.upscale ? (values.width ?? values.height ?? "2048") : (values.width ?? "512");
+  const rawHeight = values.upscale ? (values.height ?? values.width ?? "2048") : (values.height ?? "512");
+  const width = parseInt(rawWidth, 10);
+  const height = parseInt(rawHeight, 10);
 
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
     throw new Error("Width and height must be positive integers");
   }
 
+  const task: ImageTask | undefined = values.upscale
+    ? "upscale"
+    : isSvg
+      ? "svg_layering"
+      : undefined;
+
   // Build full prompt
   let prompt = userPrompt;
-
   if (values.style) {
     prompt = `${prompt}. Style: ${values.style}`;
   }
 
-  const output = await prepareOutput(values.output || "./output.jpg");
+  const output = await prepareOutput(outputPath);
+  const resolvedSize = imageSize(width, height, modelId, task);
 
-  console.log(`Generating image...`);
-  console.log(`Prompt: ${userPrompt}`);
+  console.log(values.upscale ? `Upscaling image...` : `Generating image...`);
+  if (!values.upscale) {
+    console.log(`Prompt: ${userPrompt}`);
+  }
   console.log(`Model: ${modelName}`);
-  console.log(
-    `Requested size: ${width}x${height} (API: ${nearestAspectRatio(width, height)}, ${imageSize(width, height)})`
-  );
+  if (task) {
+    console.log(`Task: ${task}`);
+  }
+  if (values.transparent) {
+    console.log(`Background: transparent`);
+  }
+  if (values.upscale) {
+    console.log(`Target size: ${resolvedSize}`);
+  } else {
+    console.log(
+      `Requested size: ${width}x${height} (API: ${nearestAspectRatio(width, height)}, ${resolvedSize})`
+    );
+  }
   console.log(`Output: ${output.path}`);
 
   if (values.input) {
     console.log(`Input: ${values.input}`);
   }
 
-  const imageData = await generateImage(prompt, modelId, width, height, values.input);
+  const imageData = await generateImage(prompt, modelId, width, height, {
+    inputImagePath: values.input,
+    transparent: values.transparent,
+    task,
+  });
   const bytes = await output.encode(imageData);
 
   // Convert and validate before touching the destination. Never rename the path.

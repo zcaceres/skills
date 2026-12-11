@@ -19,6 +19,10 @@ Includes:
   per-track gain.
 - **Sound Design Cookbook (`references/recipes.md`)** — ready-to-adapt JSON
   recipes for procedural synthesis.
+- **Optional Reference Search (`scripts/search.ts`, `references/inspiration.md`)**
+  — zero-API-key SFXMint CC0 search/roles/sets plus optional Freesound foley
+  lookup (`FREESOUND_API_KEY`) for prompt inspiration, palette discovery, and
+  CC0 reference downloads.
 
 See [SKILL.md](./SKILL.md) for full CLI options, prompting tips, and workflow.
 

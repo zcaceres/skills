@@ -34,14 +34,20 @@ test("built skill installs portably and runs synth + process without repo node_m
 
     expect(await Bun.file(join(installed, "SKILL.md")).exists()).toBe(true);
     expect(await Bun.file(join(installed, "references/recipes.md")).exists()).toBe(true);
+    expect(await Bun.file(join(installed, "references/inspiration.md")).exists()).toBe(true);
     expect(await Bun.file(join(installed, "scripts/generate.ts")).exists()).toBe(true);
     expect(await Bun.file(join(installed, "scripts/synth.ts")).exists()).toBe(true);
     expect(await Bun.file(join(installed, "scripts/process.ts")).exists()).toBe(true);
+    expect(await Bun.file(join(installed, "scripts/search.ts")).exists()).toBe(true);
 
-    // Run generate.ts --help directly from the standalone installed copy
+    // Run generate.ts --help and search.ts --help directly from the standalone installed copy
     const genHelp = await run([join(installed, "scripts/generate.ts"), "--help"]);
     expect(genHelp.code, genHelp.stderr).toBe(0);
     expect(genHelp.stdout).toContain("ElevenLabs Sound Effects CLI");
+
+    const searchHelp = await run([join(installed, "scripts/search.ts"), "--help"]);
+    expect(searchHelp.code, searchHelp.stderr).toBe(0);
+    expect(searchHelp.stdout).toContain("Optional reference & inspiration search");
 
     // Run synth.ts directly from the standalone installed copy
     const outWav = join(temp, "click.wav");

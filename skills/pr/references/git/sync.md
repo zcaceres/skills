@@ -60,5 +60,11 @@ Run `gh stack view` and report the resulting branch/PR state. When using
 - After a full stack merge, use `gh stack sync --prune`; after a partial merge,
   use `gh stack sync` and let GitHub and `gh stack` retarget and rebase the
   remaining layers.
+- In a linked git worktree where trunk is checked out in the primary worktree,
+  `gh stack sync --prune` cannot check out or fast-forward local trunk and may
+  leave the merged current branch checked out. After confirming the branch(es)
+  merged, fetch `origin/<trunk>`, run `git checkout --detach origin/<trunk>`,
+  and delete only the merged local branch(es) with `git branch -D` rather than
+  modifying the primary worktree.
 - Do not manually retarget child PRs; `gh stack` owns the remote stack state.
 - Do not auto-resolve conflicts.

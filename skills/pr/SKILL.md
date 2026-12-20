@@ -83,7 +83,7 @@ default never does — see the matched backend's `update` workflow.
 | `update [base-branch]` | [git](references/git/update.md) · [jj](references/jj.md#update) | Commit + push + update the current branch's PR (or open one if missing). The single-branch flow; doesn't change an existing PR's base. |
 | `log` | [git](references/git/log.md) · [jj](references/jj.md#log) | Read-only. Print the stack tree with each branch's PR status (a branch that isn't stacked renders as a one-branch stack). |
 | `walk [PR-number-or-URL]` | [references/walk.md](references/walk.md) | Build numbered Markdown + exact-patch review artifacts with one notes area per open PR, render each complete PR in conversational mode with colorized git-delta diffs and structured controls, collect notes bottom-to-top, then apply the approved stack-wide plan and sync it to GitHub. Use `--resume <session-dir>` to continue a packet. |
-| `merge [--merge\|--rebase\|--squash] [--all] [--dry-run]` | [git](references/git/merge.md) · [jj](references/jj.md#merge) | Land the stack through GitHub's stack-aware merge command on the git backend (a lone branch is just a one-branch stack). |
+| `merge [--merge\|--rebase\|--squash] [--all] [--dry-run]` | [git](references/git/merge.md) · [jj](references/jj.md#merge) | Land the stack through GitHub's stack-aware merge command on the git backend (falling back to `gh pr merge` for a standalone single-branch PR targeting trunk with no child PRs). |
 | `checkpoint [slice description]` | [git](references/git/checkpoint.md) · [jj](references/jj.md#checkpoint) | Cut the current uncommitted diff as the next local branch in a stack. Build repeated layers, then `submit` them together. **This is the default action.** |
 | `submit [--draft]` | [git](references/git/submit.md) · [jj](references/jj.md#submit) | **Publish point.** Push the whole stack and create/update one PR per branch, linked in GitHub's native stack UI. `--draft` opens newly created PRs as drafts. Requires GitHub's `gh stack` extension on the git backend; the jj backend needs no extra binary. |
 | `sync [--no-push]` | [git](references/git/sync.md) · [jj](references/jj.md#sync) | Synchronize the stack with GitHub; `--no-push` performs the cascade rebase locally for review first. |
@@ -118,9 +118,13 @@ Use stack-aware operations throughout:
   `gh stack rebase --continue`; abandon it with `gh stack rebase --abort`.
 - Push rewritten branches with `gh stack push`, which applies
   force-with-lease safety. Never use `git push --force`.
-- Merge with `gh stack merge`, never `gh pr merge`. After merging, use
-  `gh stack sync --prune` for a fully landed stack or `gh stack sync` after a
-  partial merge.
+- Merge stacked PRs with `gh stack merge`, never `gh pr merge` (for a standalone
+  single-branch PR targeting trunk with no open child PRs, fall back to
+  `gh pr merge` when `gh stack` reports it is not part of a stack — see
+  [references/git/merge.md](references/git/merge.md)). After merging, use
+  `gh stack sync --prune` for a fully landed stack (or detach onto updated
+  `origin/<trunk>` and delete confirmed-merged branches in a linked worktree) or
+  `gh stack sync` after a partial merge.
 - Never manually retarget stacked PRs or maintain stack metadata outside
   `gh stack`.
 

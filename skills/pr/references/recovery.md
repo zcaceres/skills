@@ -59,7 +59,7 @@ user confirmation.
 
 ## Prevention
 
-- Merge with `gh stack merge`, never `gh pr merge`.
+- Merge stacked PRs with `gh stack merge`, never `gh pr merge`.
 - Do not use `--delete-branch` while descendants still depend on a branch.
 - Synchronize with `gh stack sync`, not `git pull` or per-branch trunk rebases.
 - Push rewritten stacks with `gh stack push`, never `git push --force`.

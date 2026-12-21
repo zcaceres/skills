@@ -36,12 +36,16 @@ describe("Git stack workflow documentation", () => {
     expect(submit).toContain("gh stack push");
   });
 
-  test("merges and prunes through gh stack", () => {
+  test("merges stacks through gh stack with safe single-PR fallback and worktree cleanup", () => {
     const merge = read("references/git/merge.md");
+    const sync = read("references/git/sync.md");
 
     expect(merge).toContain("gh stack merge --yes --rebase");
     expect(merge).toContain("gh stack sync --prune");
     expect(merge).not.toContain("merge-async");
-    expect(merge).not.toMatch(/^\s*gh pr merge/m);
+    expect(merge).toContain("Never use `gh pr merge` for a stacked pull request.");
+    expect(merge).toContain("gh pr list --base <current-branch> --state open --json number");
+    expect(merge).toContain("git checkout --detach origin/<trunk>");
+    expect(sync).toContain("git checkout --detach origin/<trunk>");
   });
 });
